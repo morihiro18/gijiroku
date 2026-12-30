@@ -2,7 +2,7 @@
   "name": "議事録の録音",
   "short_name": "議事録",
   "start_url": "./",
-  "display": "standalone",
+  "display": "browser",
   "background_color": "#f6f4ef",
   "theme_color": "#c62828",
   "icons": [

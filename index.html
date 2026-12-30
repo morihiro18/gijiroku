@@ -7,7 +7,8 @@
 <title>議事録の録音</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
+<!-- apple-mobile-web-app-capable は入れない：ホーム画面のアイコンからSafariのタブで開かせる。
+     iPhoneは「アプリのように開く形」だと、ほかの画面に切りかえたときにマイクが止まるため（WebKit bug 239602） -->
 <meta name="apple-mobile-web-app-title" content="議事録">
 <style>
   * { box-sizing: border-box; }
