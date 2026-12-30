@@ -58,10 +58,10 @@
         <input id="kaigi" type="text" maxlength="60" placeholder="例：職員会議">
       </label>
       <label>録音する人の名前
-        <input id="rokuonsha" type="text" maxlength="20" placeholder="例：森">
+        <input id="rokuonsha" type="text" maxlength="20" placeholder="例：田中">
       </label>
       <label>参加している職員の名前（「、」で区切る）
-        <input id="sankasha" type="text" maxlength="200" placeholder="例：森、玉置、山本">
+        <input id="sankasha" type="text" maxlength="200" placeholder="例：田中、佐藤、鈴木">
       </label>
     </div>
 
@@ -73,7 +73,8 @@
     <div class="chui" id="chui">
       録音中は<b>この画面を開いたまま</b>にしてください。<br>
       画面を消したり、ほかのアプリに切りかえると録音が止まります。<br>
-      スマホは机のまん中に、充電しながら置くのがおすすめです。
+      スマホは机のまん中に、充電しながら置くのがおすすめです。<br>
+      止め忘れても、<b>2時間たつと自動で止まります</b>。
     </div>
   </section>
 
@@ -116,12 +117,13 @@ Object.defineProperty(google.script, 'run', { get: function () {
 <script>
 (function () {
   var KUGIRI_MS = 30000;       // 30秒ごとに送る
+  var JIDO_TOMERU_BYO = 2 * 60 * 60;  // 止め忘れ対策：2時間たったら自動で止めて送る（PCのメモリと使用量の都合・2026-12-30）
   var $ = function (id) { return document.getElementById(id); };
   var aikotoba = '';
   var rec = null, stream = null, wake = null, audioCtx = null, levelTimer = null;
   var sessionId = '', mimeType = '', kaishi = null, tokei = null;
   var retsu = [];              // これから送るかたまり {idx, blob}
-  var okuttaKazu = 0, tsukuttaKazu = 0, okuriChu = false, tometa = false, owatta = false;
+  var okuttaKazu = 0, tsukuttaKazu = 0, okuriChu = false, tometa = false, owatta = false, jidoTometa = false;
 
   function miseru(id) {
     ['gamen-aikotoba', 'gamen-rokuon', 'gamen-owari'].forEach(function (g) {
@@ -186,7 +188,7 @@ Object.defineProperty(google.script, 'run', { get: function () {
     }).then(function (s) {
       stream = s;
       sessionId = atarashiiId();
-      retsu = []; okuttaKazu = 0; tsukuttaKazu = 0; tometa = false; owatta = false;
+      retsu = []; okuttaKazu = 0; tsukuttaKazu = 0; tometa = false; owatta = false; jidoTometa = false;
       var m = erabuMime();
       var opt = { audioBitsPerSecond: 48000 };
       if (m) opt.mimeType = m;
@@ -194,6 +196,7 @@ Object.defineProperty(google.script, 'run', { get: function () {
       mimeType = rec.mimeType || m || '';
       rec.ondataavailable = function (e) {
         if (e.data && e.data.size > 0) { retsu.push({ idx: tsukuttaKazu++, blob: e.data }); okuru(); }
+        jikanGire();   // 画面が裏にあって時計が止まっていても、ここで2時間を見る
       };
       rec.onstop = function () { tometa = true; okuru(); };
       rec.onerror = function () { jotai('録音でエラーが出ました。止めて、もう一度お試しください。'); };
@@ -207,6 +210,7 @@ Object.defineProperty(google.script, 'run', { get: function () {
       tokei = setInterval(function () {
         var s = Math.floor((new Date() - kaishi) / 1000);
         $('jikan').textContent = ni(Math.floor(s / 60)) + ':' + ni(s % 60);
+        jikanGire();
       }, 500);
       gamenTsuketamama();
       levelHajime();
@@ -214,6 +218,12 @@ Object.defineProperty(google.script, 'run', { get: function () {
       $('btn').disabled = false;
       jotai('マイクが使えませんでした。ブラウザの「マイクを許可」を選んでください。（' + (e && e.name ? e.name : '') + '）');
     });
+  }
+
+  // 2時間たったら自動で止める（止め忘れ対策）
+  function jikanGire() {
+    if (jidoTometa || !rec || rec.state !== 'recording' || !kaishi) return;
+    if ((new Date() - kaishi) / 1000 >= JIDO_TOMERU_BYO) { jidoTometa = true; tomeru(); }
   }
 
   function tomeru() {
@@ -257,7 +267,8 @@ Object.defineProperty(google.script, 'run', { get: function () {
     var byosu = Math.round((new Date() - kaishi) / 1000);
     google.script.run.withSuccessHandler(function () {
       nemutteYoi();
-      $('owari-memo').textContent = '録音 ' + Math.floor(byosu / 60) + '分' + (byosu % 60) + '秒 ／ 番号 ' + sessionId;
+      $('owari-memo').textContent = (jidoTometa ? '2時間たったので、自動で止めて送りました。続きがあれば「もう1回録音する」を押してください。 ／ ' : '')
+        + '録音 ' + Math.floor(byosu / 60) + '分' + (byosu % 60) + '秒 ／ 番号 ' + sessionId;
       miseru('gamen-owari');
     }).withFailureHandler(function () {
       jotai('最後の送信をやり直しています…この画面を閉じないでください。');
