@@ -124,6 +124,7 @@ Object.defineProperty(google.script, 'run', { get: function () {
   var sessionId = '', mimeType = '', kaishi = null, tokei = null;
   var retsu = [];              // これから送るかたまり {idx, blob}
   var okuttaKazu = 0, tsukuttaKazu = 0, okuriChu = false, tometa = false, owatta = false, jidoTometa = false;
+  var tometaToki = null;       // 「止める」を押した時刻（録音の長さは、送り終わった時ではなくここまでで数える）
 
   function miseru(id) {
     ['gamen-aikotoba', 'gamen-rokuon', 'gamen-owari'].forEach(function (g) {
@@ -188,7 +189,7 @@ Object.defineProperty(google.script, 'run', { get: function () {
     }).then(function (s) {
       stream = s;
       sessionId = atarashiiId();
-      retsu = []; okuttaKazu = 0; tsukuttaKazu = 0; tometa = false; owatta = false; jidoTometa = false;
+      retsu = []; okuttaKazu = 0; tsukuttaKazu = 0; tometa = false; owatta = false; jidoTometa = false; tometaToki = null;
       var m = erabuMime();
       var opt = { audioBitsPerSecond: 48000 };
       if (m) opt.mimeType = m;
@@ -227,6 +228,7 @@ Object.defineProperty(google.script, 'run', { get: function () {
   }
 
   function tomeru() {
+    tometaToki = new Date();
     $('btn').disabled = true;
     jotai('録音を止めて、残りを送っています…');
     clearInterval(tokei);
@@ -264,7 +266,7 @@ Object.defineProperty(google.script, 'run', { get: function () {
   }
   function shimeru(kai) {
     owatta = true;
-    var byosu = Math.round((new Date() - kaishi) / 1000);
+    var byosu = Math.round(((tometaToki || new Date()) - kaishi) / 1000);
     google.script.run.withSuccessHandler(function () {
       nemutteYoi();
       $('owari-memo').textContent = (jidoTometa ? '2時間たったので、自動で止めて送りました。続きがあれば「もう1回録音する」を押してください。 ／ ' : '')
