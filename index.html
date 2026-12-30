@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>議事録の録音</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="議事録">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+         background: #f6f4ef; color: #222; font-size: 18px; line-height: 1.6; }
+  main { max-width: 480px; margin: 0 auto; padding: 20px 18px 40px; }
+  h1 { font-size: 22px; margin: 6px 0 14px; }
+  label { display: block; font-size: 15px; color: #555; margin-top: 12px; }
+  input, select { width: 100%; font-size: 18px; padding: 12px; border: 1px solid #bbb; border-radius: 10px; background: #fff; }
+  button { font-size: 18px; border: 0; border-radius: 12px; padding: 14px; width: 100%; }
+  .maru { width: 190px; height: 190px; border-radius: 50%; margin: 26px auto 10px; display: block;
+          font-size: 26px; font-weight: 700; color: #fff; background: #c62828; box-shadow: 0 4px 10px rgba(0,0,0,.25); }
+  .maru.tomeru { background: #333; }
+  .maru:disabled { background: #999; }
+  #jikan { text-align: center; font-size: 44px; font-variant-numeric: tabular-nums; margin: 4px 0; }
+  #jotai { text-align: center; min-height: 3.2em; font-size: 17px; }
+  .chui { background: #fff8e1; border: 1px solid #e6c56a; border-radius: 10px; padding: 10px 12px; font-size: 15px; margin-top: 14px; }
+  .ok { background: #e8f5e9; border: 1px solid #7cb77f; border-radius: 10px; padding: 14px; text-align: center; font-size: 19px; }
+  .ng { background: #fdecea; border: 1px solid #d9827b; border-radius: 10px; padding: 12px; font-size: 16px; }
+  .sub { background: #1565c0; color: #fff; margin-top: 14px; }
+  .kakusu { display: none; }
+  #level { height: 10px; background: #ddd; border-radius: 5px; overflow: hidden; margin: 8px 30px; }
+  #levelbar { height: 100%; width: 0; background: #2e7d32; transition: width .1s; }
+</style>
+</head>
+<body>
+<main>
+  <h1>議事録の録音</h1>
+
+  <!-- ① 合言葉 -->
+  <section id="gamen-aikotoba" class="kakusu">
+    <p>はじめに、合言葉を入れてください。（1回だけ）</p>
+    <input id="aikotoba" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="合言葉">
+    <button class="sub" id="btn-aikotoba">すすむ</button>
+    <p id="aikotoba-msg" class="ng kakusu"></p>
+  </section>
+
+  <!-- ② 録音 -->
+  <section id="gamen-rokuon" class="kakusu">
+    <div id="nyuryoku">
+      <label>事業所
+        <select id="jigyosho">
+          <option>全体</option><option>みろく作業所</option><option>ラーフラ海南</option><option>ナチュレ</option>
+        </select>
+      </label>
+      <label>会議の名前（空でもよい）
+        <input id="kaigi" type="text" maxlength="60" placeholder="例：職員会議">
+      </label>
+      <label>録音する人の名前
+        <input id="rokuonsha" type="text" maxlength="20" placeholder="例：森">
+      </label>
+      <label>参加している職員の名前（「、」で区切る）
+        <input id="sankasha" type="text" maxlength="200" placeholder="例：森、玉置、山本">
+      </label>
+    </div>
+
+    <button id="btn" class="maru">録音する</button>
+    <div id="jikan">00:00</div>
+    <div id="level"><div id="levelbar"></div></div>
+    <div id="jotai">赤いボタンを押すと録音が始まります。</div>
+
+    <div class="chui" id="chui">
+      録音中は<b>この画面を開いたまま</b>にしてください。<br>
+      画面を消したり、ほかのアプリに切りかえると録音が止まります。<br>
+      スマホは机のまん中に、充電しながら置くのがおすすめです。
+    </div>
+  </section>
+
+  <!-- ③ 終わり -->
+  <section id="gamen-owari" class="kakusu">
+    <div class="ok">送信できました。<br>このまま閉じて大丈夫です。</div>
+    <p id="owari-memo" style="font-size:15px;color:#555"></p>
+    <button class="sub" id="btn-mouikkai">もう1回録音する</button>
+  </section>
+</main>
+
+<script>
+// ───── Apps Script（受け取り口）とのやり取り ─────
+// gas/index.html と同じ書き方（google.script.run）で呼べるようにした写し。
+// credentials:'omit' ＝Googleのログイン情報を付けずに送る（複数アカウントの人でも通すため）。
+var GAS_URL = 'https://script.google.com/macros/s/AKfycbzQTuTRSDdF5KtwIGRttzJHvpOWeiWBu-JgkCmhaOclLT6K5s4-Twq61Nmxu2bGn6ZS4Q/exec';
+function okuriguchi(body) {
+  return fetch(GAS_URL, {
+    method: 'POST', credentials: 'omit', redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body)
+  }).then(function (r) { return r.json(); }).then(function (j) {
+    if (!j.ok) throw new Error(j.error);
+    return j.result;
+  });
+}
+var google = { script: {} };
+Object.defineProperty(google.script, 'run', { get: function () {
+  var ok = function () {}, ng = function () {};
+  var o = {
+    withSuccessHandler: function (f) { ok = f; return o; },
+    withFailureHandler: function (f) { ng = f; return o; },
+    aikotobaKakunin: function (a) { okuriguchi({ action: 'kakunin', aikotoba: a }).then(ok, ng); },
+    chunkHozon: function (a, s, i, b) { okuriguchi({ action: 'chunk', aikotoba: a, sessionId: s, idx: i, base64: b }).then(ok, ng); },
+    kanryo: function (a, s, m) { okuriguchi({ action: 'kanryo', aikotoba: a, sessionId: s, meta: m }).then(ok, ng); }
+  };
+  return o;
+} });
+</script>
+<script>
+(function () {
+  var KUGIRI_MS = 30000;       // 30秒ごとに送る
+  var $ = function (id) { return document.getElementById(id); };
+  var aikotoba = '';
+  var rec = null, stream = null, wake = null, audioCtx = null, levelTimer = null;
+  var sessionId = '', mimeType = '', kaishi = null, tokei = null;
+  var retsu = [];              // これから送るかたまり {idx, blob}
+  var okuttaKazu = 0, tsukuttaKazu = 0, okuriChu = false, tometa = false, owatta = false;
+
+  function miseru(id) {
+    ['gamen-aikotoba', 'gamen-rokuon', 'gamen-owari'].forEach(function (g) {
+      $(g).classList.toggle('kakusu', g !== id);
+    });
+  }
+  function jotai(t) { $('jotai').textContent = t; }
+
+  // ───── 合言葉 ─────
+  try { aikotoba = localStorage.getItem('gijiroku_aikotoba') || ''; } catch (e) {}
+  function aikotobaTameshi(a, shippai) {
+    google.script.run.withSuccessHandler(function (ok) {
+      if (ok) {
+        aikotoba = a;
+        try { localStorage.setItem('gijiroku_aikotoba', a); } catch (e) {}
+        try { $('rokuonsha').value = localStorage.getItem('gijiroku_rokuonsha') || ''; } catch (e) {}
+        try { $('sankasha').value = localStorage.getItem('gijiroku_sankasha') || ''; } catch (e) {}
+        miseru('gamen-rokuon');
+      } else { shippai('合言葉がちがいます。'); }
+    }).withFailureHandler(function () { shippai('通信できませんでした。電波を確かめて、もう一度押してください。'); })
+      .aikotobaKakunin(a);
+  }
+  function aikotobaGamen(msg) {
+    miseru('gamen-aikotoba');
+    $('aikotoba-msg').textContent = msg || '';
+    $('aikotoba-msg').classList.toggle('kakusu', !msg);
+  }
+  if (aikotoba) aikotobaTameshi(aikotoba, function () { aikotobaGamen(''); });
+  else aikotobaGamen('');
+  $('btn-aikotoba').onclick = function () {
+    var a = $('aikotoba').value.trim();
+    if (a) aikotobaTameshi(a, aikotobaGamen);
+  };
+
+  // ───── 録音 ─────
+  function ni(n) { return (n < 10 ? '0' : '') + n; }
+  function atarashiiId() {
+    var d = new Date(), r = '';
+    for (var i = 0; i < 6; i++) r += 'abcdefghijklmnopqrstuvwxyz0123456789'.charAt(Math.floor(Math.random() * 36));
+    return '' + d.getFullYear() + ni(d.getMonth() + 1) + ni(d.getDate()) + '-' + ni(d.getHours()) + ni(d.getMinutes()) + ni(d.getSeconds()) + '-' + r;
+  }
+  function erabuMime() {
+    var kouho = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+    if (!window.MediaRecorder) return null;
+    for (var i = 0; i < kouho.length; i++) if (MediaRecorder.isTypeSupported(kouho[i])) return kouho[i];
+    return '';
+  }
+
+  $('btn').onclick = function () {
+    if (rec && rec.state === 'recording') tomeru(); else hajimeru();
+  };
+
+  function hajimeru() {
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+      jotai('このブラウザでは録音できません。iPhoneはSafari、AndroidはChromeで開いてください。');
+      return;
+    }
+    $('btn').disabled = true;
+    jotai('マイクの許可を待っています…');
+    navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true, channelCount: 1 }
+    }).then(function (s) {
+      stream = s;
+      sessionId = atarashiiId();
+      retsu = []; okuttaKazu = 0; tsukuttaKazu = 0; tometa = false; owatta = false;
+      var m = erabuMime();
+      var opt = { audioBitsPerSecond: 48000 };
+      if (m) opt.mimeType = m;
+      rec = new MediaRecorder(stream, opt);
+      mimeType = rec.mimeType || m || '';
+      rec.ondataavailable = function (e) {
+        if (e.data && e.data.size > 0) { retsu.push({ idx: tsukuttaKazu++, blob: e.data }); okuru(); }
+      };
+      rec.onstop = function () { tometa = true; okuru(); };
+      rec.onerror = function () { jotai('録音でエラーが出ました。止めて、もう一度お試しください。'); };
+      rec.start(KUGIRI_MS);
+      kaishi = new Date();
+      try { localStorage.setItem('gijiroku_rokuonsha', $('rokuonsha').value); } catch (e) {}
+      try { localStorage.setItem('gijiroku_sankasha', $('sankasha').value); } catch (e) {}
+      $('nyuryoku').classList.add('kakusu');
+      $('btn').textContent = '止める'; $('btn').classList.add('tomeru'); $('btn').disabled = false;
+      jotai('録音しています。');
+      tokei = setInterval(function () {
+        var s = Math.floor((new Date() - kaishi) / 1000);
+        $('jikan').textContent = ni(Math.floor(s / 60)) + ':' + ni(s % 60);
+      }, 500);
+      gamenTsuketamama();
+      levelHajime();
+    }).catch(function (e) {
+      $('btn').disabled = false;
+      jotai('マイクが使えませんでした。ブラウザの「マイクを許可」を選んでください。（' + (e && e.name ? e.name : '') + '）');
+    });
+  }
+
+  function tomeru() {
+    $('btn').disabled = true;
+    jotai('録音を止めて、残りを送っています…');
+    clearInterval(tokei);
+    try { rec.stop(); } catch (e) {}
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    levelOwari();
+  }
+
+  // ───── 送信（1つずつ順番に。失敗したら待ってやり直す） ─────
+  function okuru() {
+    if (okuriChu) return;
+    if (retsu.length === 0) { if (tometa && !owatta) shimeru(0); return; }
+    okuriChu = true;
+    var c = retsu[0];
+    var fr = new FileReader();
+    fr.onload = function () {
+      var b64 = String(fr.result).split(',')[1] || '';
+      okuruIkko(c, b64, 0);
+    };
+    fr.onerror = function () { okuriChu = false; setTimeout(okuru, 3000); };
+    fr.readAsDataURL(c.blob);
+  }
+  function okuruIkko(c, b64, kai) {
+    google.script.run.withSuccessHandler(function () {
+      retsu.shift(); okuttaKazu++; okuriChu = false;
+      if (tometa) jotai('残りを送っています…（' + okuttaKazu + ' / ' + tsukuttaKazu + '）');
+      okuru();
+    }).withFailureHandler(function (err) {
+      var msg = String(err && err.message || err);
+      if (msg.indexOf('合言葉') >= 0) { jotai('合言葉が変わったようです。録音を止めて、管理者に聞いてください。'); okuriChu = false; return; }
+      if (!tometa) jotai('録音しています。（電波が弱く、送信を待っています）');
+      else jotai('電波が弱く、送り直しています…（' + okuttaKazu + ' / ' + tsukuttaKazu + '）この画面を閉じないでください。');
+      setTimeout(function () { okuruIkko(c, b64, kai + 1); }, Math.min(30000, 3000 * (kai + 1)));
+    }).chunkHozon(aikotoba, sessionId, c.idx, b64);
+  }
+  function shimeru(kai) {
+    owatta = true;
+    var byosu = Math.round((new Date() - kaishi) / 1000);
+    google.script.run.withSuccessHandler(function () {
+      nemutteYoi();
+      $('owari-memo').textContent = '録音 ' + Math.floor(byosu / 60) + '分' + (byosu % 60) + '秒 ／ 番号 ' + sessionId;
+      miseru('gamen-owari');
+    }).withFailureHandler(function () {
+      jotai('最後の送信をやり直しています…この画面を閉じないでください。');
+      setTimeout(function () { shimeru(kai + 1); }, Math.min(30000, 3000 * (kai + 1)));
+    }).kanryo(aikotoba, sessionId, {
+      kaigi: $('kaigi').value, jigyosho: $('jigyosho').value, rokuonsha: $('rokuonsha').value,
+      sankasha: $('sankasha').value,
+      mimeType: mimeType, chunks: tsukuttaKazu, byosu: byosu, kaishi: kaishi.toISOString()
+    });
+  }
+
+  $('btn-mouikkai').onclick = function () {
+    $('btn').textContent = '録音する'; $('btn').classList.remove('tomeru'); $('btn').disabled = false;
+    $('jikan').textContent = '00:00'; $('kaigi').value = '';
+    $('nyuryoku').classList.remove('kakusu');
+    jotai('赤いボタンを押すと録音が始まります。');
+    miseru('gamen-rokuon');
+  };
+
+  // ───── 画面を消さない ─────
+  function gamenTsuketamama() {
+    if (!('wakeLock' in navigator)) return;
+    navigator.wakeLock.request('screen').then(function (w) { wake = w; }).catch(function () {});
+  }
+  function nemutteYoi() { try { if (wake) wake.release(); } catch (e) {} wake = null; }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && rec && rec.state === 'recording') gamenTsuketamama();
+  });
+  window.addEventListener('beforeunload', function (e) {
+    if ((rec && rec.state === 'recording') || retsu.length > 0 || (tometa && !owatta)) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  // ───── 声が入っているかの目盛り ─────
+  function levelHajime() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC();
+      var an = audioCtx.createAnalyser(); an.fftSize = 512;
+      audioCtx.createMediaStreamSource(stream).connect(an);
+      var buf = new Uint8Array(an.fftSize);
+      levelTimer = setInterval(function () {
+        an.getByteTimeDomainData(buf);
+        var max = 0;
+        for (var i = 0; i < buf.length; i++) { var v = Math.abs(buf[i] - 128); if (v > max) max = v; }
+        $('levelbar').style.width = Math.min(100, max * 2) + '%';
+      }, 120);
+    } catch (e) {}
+  }
+  function levelOwari() {
+    clearInterval(levelTimer); $('levelbar').style.width = '0';
+    try { if (audioCtx) audioCtx.close(); } catch (e) {}
+  }
+})();
+</script>
+</body>
+</html>
